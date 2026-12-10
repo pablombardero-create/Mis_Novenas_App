@@ -10,7 +10,7 @@
 /* 3. BODY */
 body {
   font-family: Arial, sans-serif;
-  font-size: 17px;
+  font-size: calc(17px * var(--escala-letra, 1));
   min-height: 100vh;
   display: flex;
   justify-content: center;
@@ -100,7 +100,7 @@ button {
   max-width: 300px;
   margin: 10px auto;
   padding: 14px 20px;
-  font-size: 18px;
+  font-size: calc(18px * var(--escala-letra, 1));
   border: none;
   border-radius: 10px;
   background: white;
@@ -112,6 +112,44 @@ button {
 
 button:active {
   opacity: 0.75;
+}
+
+.fila-novena {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 44px;
+  max-width: 300px;
+  margin: 10px auto;
+  background: white;
+  border-radius: 10px;
+}
+
+.fila-novena button {
+  min-height: 44px;
+  margin: 0;
+  background: transparent;
+  overflow-wrap: anywhere;
+}
+
+.fila-novena button:focus-visible {
+  outline: 2px solid #222;
+  outline-offset: -3px;
+}
+
+.fila-novena button:first-child {
+  padding-inline: 52px 8px;
+}
+
+.fila-novena .boton-favorita {
+  padding: 0;
+  font-size: 24px;
+}
+
+body.app-nativa .fila-novena .boton-favorita {
+  font-size: 24px;
+}
+
+.boton-favorita[aria-pressed="true"] {
+  color: #a3163b;
 }
 
 /* 8. CONTENIDO */
@@ -203,7 +241,7 @@ button:active {
   animation: aparecer 0.3s ease;
 }
 
-.boton-contacto {
+.boton-opciones {
   position: fixed;
   bottom: 20px;
   right: 20px;
@@ -212,7 +250,7 @@ button:active {
   border-radius: 50%;
   background: rgba(0, 0, 0, 0.5);
   color: white;
-  font-size: 1.3em;
+  font-size: 24px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -220,6 +258,33 @@ button:active {
   margin: 0;
   z-index: 500;
   max-width: none;
+}
+
+#tamanoLetra {
+  display: block;
+  margin: 8px auto 20px;
+  padding: 8px 12px;
+  max-width: 100%;
+  font: inherit;
+}
+
+label[for="tamanoLetra"] {
+  color: white;
+}
+
+.opciones-flujo-novena {
+  margin: 12px auto;
+  width: fit-content;
+  text-align: left;
+}
+
+.opciones-flujo-novena label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  color: white;
+  cursor: pointer;
 }
 
 /* 9. ANIMACIONES */
@@ -230,7 +295,7 @@ button:active {
 
 /* 10. AJUSTES DE TAMAÑO — SOLO VERSIÓN APP NATIVA (ANDROID) */
 body.app-nativa {
-  font-size: 15px;
+  font-size: calc(15px * var(--escala-letra, 1));
 }
 
 body.app-nativa h1 {
@@ -242,7 +307,11 @@ body.app-nativa h2 {
 }
 
 body.app-nativa button {
-  font-size: 16px;
+  font-size: calc(16px * var(--escala-letra, 1));
+}
+
+body.app-nativa .boton-opciones {
+  font-size: 24px;
 }
 
 body.app-nativa .oracion,

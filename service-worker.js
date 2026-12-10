@@ -1,9 +1,10 @@
-const SW_VERSION = "2.0.1";
+const SW_VERSION = "3.0.0";
 const CACHE_NAME = "novenas-cache-" + SW_VERSION; // ✅ cambia con cada versión
 const ARCHIVOS = [
     "./index.html",
     "./app.js",
     "./novenas.js",
+    "./rosario.js",
     "./style.css",
     "./manifest.json",
     "./icono-192.png",
@@ -16,7 +17,14 @@ const ARCHIVOS = [
     "./AngelCustodio.jpg",
     "./Castidad.jpg",
     "./PadrePio.jpg",
-    "./SantaTeresa.jpg"
+    "./SantaTeresa.jpg",
+    "./SanMiguel.png",
+    "./VirgenRosario.jpg",
+    "./Adviento.png",
+    "./Gozosos.jpg",
+    "./Dolorosos.jpg",
+    "./Gloriosos.jpg",
+    "./Luminosos.jpg"
 ];
 
 // ─────────────────────────────────────────
@@ -34,7 +42,7 @@ self.addEventListener("activate", event => {
     event.waitUntil(
         caches.keys().then(keys =>
             Promise.all(keys.filter(k => k !== CACHE_NAME).map(k => caches.delete(k)))
-        ).then(() => self.clients.claim())
+        ).then(cerrarAvisosWebAnteriores).then(() => self.clients.claim())
     );
 });
 
@@ -45,176 +53,13 @@ self.addEventListener("fetch", event => {
     );
 });
 
-// ─────────────────────────────────────────
-// MENSAJES DESDE LA APP
-// ─────────────────────────────────────────
-
-self.addEventListener("message", event => {
-    const { tipo } = event.data;
-
-    if (tipo === "programar") {
-        programarNotificaciones(event.data.recordatorios);
-    }
-    else if (tipo === "cancelar") {
-        cancelarNotificacionesNovena(event.data.idNovena);
-    }
-    else if (tipo === "marcarRezado") {
-        marcarDiaRezado(event.data.idNovena, event.data.dia);
-    }
-});
-
-// ─────────────────────────────────────────
-// PROGRAMAR NOTIFICACIONES
-// ─────────────────────────────────────────
-
-async function programarNotificaciones(recordatorios) {
-    const soportaProgramadas = "showTrigger" in Notification.prototype;
-
-    for (const r of recordatorios) {
-        const tag = `novena_${r.idNovena}_${r.timestamp}`;
-
-        if (soportaProgramadas) {
-            await self.registration.showNotification(
-                r.esRecordatorio ? "¿Aún no has rezado hoy?" : "Momento de oración",
-                {
-                    body: r.esRecordatorio
-                        ? `Todavía estás a tiempo de rezar tu novena: ${r.nombreNovena}`
-                        : `Recuerda rezar hoy: ${r.nombreNovena}`,
-                    icon: "icono-192.png",
-                    badge: "icono-192.png",
-                    tag: tag,
-                    data: { idNovena: r.idNovena, timestamp: r.timestamp },
-                    showTrigger: new TimestampTrigger(r.timestamp),
-                    renotify: false,
-                    requireInteraction: false
-                }
-            );
-        } else {
-            await guardarRecordatorioPendiente(r);
+async function cerrarAvisosWebAnteriores() {
+    try {
+        const avisos = await self.registration.getNotifications({ includeTriggered: true });
+        for (const aviso of avisos) {
+            if (aviso.tag.startsWith("novena_")) aviso.close();
         }
+    } catch (error) {
+        console.warn("No se pudieron cerrar los avisos web anteriores:", error);
     }
-}
-
-// ─────────────────────────────────────────
-// CANCELAR NOTIFICACIONES DE UNA NOVENA
-// ─────────────────────────────────────────
-
-async function cancelarNotificacionesNovena(idNovena) {
-    const notificaciones = await self.registration.getNotifications({ includeTriggered: true });
-    for (const n of notificaciones) {
-        if (n.data && n.data.idNovena === idNovena) {
-            n.close();
-        }
-    }
-    await limpiarRecordatoriosPendientes(idNovena);
-}
-
-// ─────────────────────────────────────────
-// MARCAR DÍA COMO REZADO
-// ─────────────────────────────────────────
-
-async function marcarDiaRezado(idNovena, dia) {
-    const notificaciones = await self.registration.getNotifications({ includeTriggered: true });
-    for (const n of notificaciones) {
-        if (n.data && n.data.idNovena === idNovena && n.data.esRecordatorio) {
-            const hoy = new Date().toISOString().split("T")[0];
-            const fechaNot = new Date(n.data.timestamp).toISOString().split("T")[0];
-            if (fechaNot === hoy) {
-                n.close();
-            }
-        }
-    }
-}
-
-// ─────────────────────────────────────────
-// CLIC EN NOTIFICACIÓN → abrir la app
-// ─────────────────────────────────────────
-
-self.addEventListener("notificationclick", event => {
-    event.notification.close();
-    const idNovena = event.notification.data?.idNovena;
-
-    event.waitUntil(
-        self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(clients => {
-            for (const client of clients) {
-                if (client.url.includes("index.html") && "focus" in client) {
-                    client.focus();
-                    client.postMessage({ tipo: "abrirNovena", idNovena });
-                    return;
-                }
-            }
-            if (self.clients.openWindow) {
-                return self.clients.openWindow(`index.html?novena=${idNovena}`);
-            }
-        })
-    );
-});
-
-// ─────────────────────────────────────────
-// FALLBACK: IndexedDB + Sync periódico
-// ─────────────────────────────────────────
-
-function abrirDB() {
-    return new Promise((resolve, reject) => {
-        const req = indexedDB.open("NovenaRecordatorios", 1);
-        req.onupgradeneeded = e => {
-            e.target.result.createObjectStore("pendientes", { keyPath: "tag" });
-        };
-        req.onsuccess = e => resolve(e.target.result);
-        req.onerror = e => reject(e.target.error);
-    });
-}
-
-async function guardarRecordatorioPendiente(r) {
-    const db = await abrirDB();
-    const tag = `novena_${r.idNovena}_${r.timestamp}`;
-    const tx = db.transaction("pendientes", "readwrite");
-    tx.objectStore("pendientes").put({ tag, ...r });
-    return new Promise((res, rej) => { tx.oncomplete = res; tx.onerror = rej; });
-}
-
-async function limpiarRecordatoriosPendientes(idNovena) {
-    const db = await abrirDB();
-    const tx = db.transaction("pendientes", "readwrite");
-    const store = tx.objectStore("pendientes");
-    const req = store.getAll();
-    req.onsuccess = () => {
-        req.result
-            .filter(r => r.idNovena === idNovena)
-            .forEach(r => store.delete(r.tag));
-    };
-    return new Promise((res, rej) => { tx.oncomplete = res; tx.onerror = rej; });
-}
-
-self.addEventListener("periodicsync", event => {
-    if (event.tag === "revisar-recordatorios") {
-        event.waitUntil(revisarRecordatoriosFallback());
-    }
-});
-
-async function revisarRecordatoriosFallback() {
-    const db = await abrirDB();
-    const tx = db.transaction("pendientes", "readonly");
-    const req = tx.objectStore("pendientes").getAll();
-
-    req.onsuccess = async () => {
-        const ahora = Date.now();
-        for (const r of req.result) {
-            if (r.timestamp <= ahora) {
-                await self.registration.showNotification(
-                    r.esRecordatorio ? "¿Aún no has rezado hoy?" : "Momento de oración",
-                    {
-                        body: r.esRecordatorio
-                            ? `Todavía estás a tiempo: ${r.nombreNovena}`
-                            : `Recuerda rezar hoy: ${r.nombreNovena}`,
-                        icon: "icono-192.png",
-                        tag: r.tag,
-                        data: { idNovena: r.idNovena, timestamp: r.timestamp, esRecordatorio: r.esRecordatorio }
-                    }
-                );
-                const tx2 = db.transaction("pendientes", "readwrite");
-                tx2.objectStore("pendientes").delete(r.tag);
-            }
-        }
-    };
 }

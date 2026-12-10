@@ -22,6 +22,10 @@
             const { App } = Capacitor.Plugins;
             App.addListener('backButton', () => {
 
+            if (coronillaActual?.recorrido) {
+                salirCoronilla();
+                return;
+            }
         // Si está rezando, salimos de esa pantalla y volvemos al menú
             if (secuenciaActual || coronillaActual) {
                 salirModoOracion();
@@ -31,6 +35,10 @@
                 return;
             }
             const contenedor = document.querySelector('.container');
+            if (['contacto', 'flujo-novena'].includes(contenedor?.dataset.pantalla)) {
+                mostrarOpciones();
+                return;
+            }
             const enInicio = contenedor && contenedor.dataset.pantalla === 'inicio';
             if (enInicio) {
                 const ahora = Date.now();
@@ -50,7 +58,7 @@
            
     //Iniciar aplicación
     const app = document.getElementById("app");
-    const VERSION_APP = "2.0.1";
+    const VERSION_APP = "3.0.0";
     const historialNovedades = {
         "2.0.0": [
             "Nueva pantalla de \"Contáctanos\" para enviarnos sus sugerencias, novenas nuevas que le gustaría ver, o errores que encuentre.",
@@ -61,8 +69,30 @@
         "2.0.1": [
             "Hemos corregido numerosos fallos y mejorado el diseño",
             "Hemos añadido nuevas novenas: Para pedir la Castidad, al Padre Pío y a Santa Teresa",
-            "Nueva opción de contacto (el botón del sobre, abajo a la derecha) para avisar de errores o mandar sugerencias"
+            "Nueva opción de contacto para avisar de errores o mandar sugerencias, disponible ahora en Opciones"
+        ],
+        "3.0.0": [
+            "¡Nueva versión de Mis Novenas!",
+            `Cambios en el sistema
+                <ol>
+                    <li>Hemos eliminado la franja blanca que aparecía en el modo oración.</li>
+                    <li>Hemos añadido la opción «Novenas Favoritas».</li>
+                    <li>Hemos creado una nueva sección de Ajustes.</li>
+                    <li>Desde Ajustes puedes elegir si quieres incluir coronillas, letanías y oraciones al rezar las novenas.</li>
+                    <li>También puedes cambiar el tamaño de la letra.</li>
+                    <li>Hemos actualizado el icono de los recordatorios (solo en la app de Android).</li>
+                </ol>`,
+            "Hemos añadido la opción de rezar el Rosario, con lecturas y meditaciones para un rosario sosegado.",
+            `Nuevas novenas
+                <ol>
+                    <li>Al arcángel San Miguel.</li>
+                    <li>A Nuestra Señora del Rosario.</li>
+                    <li>Novena de Adviento.</li>
+                </ol>`,
+            "Por último, hemos corregido fallos y erratas de la versión anterior.",
+            "Atento a las novedades, porque, si Dios quiere, pronto estaremos en Google Play."
         ]
+
     };
     // Novedades que solo se muestran en la versión web
     const historialNovedadesWeb = {
@@ -70,9 +100,23 @@
             "Además de esta versión web, existe una aplicación para móviles Android, con disponibilidad offline y recordatorios diarios para no olvidar la oración o programar el inicio de la novena en la fecha oficial.", 
             "Los recordatorios solo funcionan en la aplicación, por lo que han sido eliminados de la versión web.",
             "Por ahora la aplicación no está disponible en la Play Store. Si desea instalarla, pídala con el botón del sobre (sección contáctanos) y se la enviaremos gratis."
+        ],
+        "3.0.0": [
+            "Los recordatorios están disponibles únicamente en la app de Android."
         ]
     };
-    iniciarApp();    async function activarPantalla(){
+    const tamanosLetra = { pequeno: 0.9, normal: 1, grande: 1.15, muyGrande: 1.3 };
+    const opcionesFlujoNovena = [
+        { tipo: "coronilla", etiqueta: "Coronilla", activadaPorDefecto: true },
+        { tipo: "letanias", etiqueta: "Letanías", activadaPorDefecto: true },
+        { tipo: "oracion", etiqueta: "Oración", activadaPorDefecto: false }
+    ];
+    const tamanoGuardado = localStorage.getItem("tamanoLetra");
+    let tamanoLetra = Object.hasOwn(tamanosLetra, tamanoGuardado) ? tamanoGuardado : "normal";
+    aplicarTamanoLetra();
+    iniciarApp();
+
+    async function activarPantalla(){
     try{
         wakeLock = await navigator.wakeLock.request('screen');
     }
@@ -161,7 +205,7 @@
 
                     Además, puedes programar recordatorios para no olvidarte de la oración, eligiendo tú mismo la fecha de inicio o siguiendo el día oficial en que comienza cada novena.
 
-                    He procurado que la aplicación sea sencilla e intuitiva. Aun así, si tienes alguna duda, sugerencia o incluso quieres proponer una nueva novena, puedes enviar un mensaje desde la opción correspondiente en la pantalla de inicio.
+                    He procurado que la aplicación sea sencilla e intuitiva. Aun así, si tienes alguna duda, sugerencia o incluso quieres proponer una nueva novena, puedes enviar un mensaje desde «Contáctanos» en Opciones.
 
                     Espero que esta aplicación te ayude a perseverar en la oración y a acercarte cada día un poco más al Señor.
 
@@ -185,8 +229,8 @@
     }
 
 // Optimización de imagenes
-function setBackground(imagen) {
-    document.body.style.backgroundImage = `url('${imagen}')`;
+function setBackground(imagen, respaldo) {
+    document.body.style.backgroundImage = respaldo ? `url('${imagen}'), url('${respaldo}')` : `url('${imagen}')`;
     document.body.style.backgroundSize = esAppNativa ? "cover" : "contain";
     document.body.style.backgroundPosition = "center";
     document.body.style.backgroundRepeat = "no-repeat";
@@ -227,7 +271,12 @@ function mostrarInicio(){
     <div class="container" data-pantalla="inicio">
         <h1 onclick="contarToque()" style="cursor:pointer;">Novenas</h1>
         <button onclick="mostrarLista()">Lista de novenas</button>
+        <button onclick="mostrarMenuRosario()">Rezar el Rosario</button>
     `;
+
+    if (obtenerFavoritasVisibles().length) {
+        contenido += `<button onclick="mostrarLista(true)">Novenas favoritas</button>`;
+    }
 
     const enCurso = novenasEnCurso();
 
@@ -241,30 +290,74 @@ function mostrarInicio(){
         contenido += `<button onclick="mostrarNovenasEnCurso()">Mis novenas en curso</button>`;
     }
     contenido += `</div>`;
-        contenido += `<button class="boton-contacto" onclick="mostrarContacto()" title="Contáctanos">✉</button>`;
+    contenido += `<button class="boton-opciones" onclick="mostrarOpciones()" title="Opciones" aria-label="Opciones">&#9881;&#65038;</button>`;
     app.innerHTML = contenido;
     setBackground('Portada1.jpg');
 }
 
 // Lista de novenas
-function mostrarLista(){
+function obtenerNovenasVisibles(){
     const desbloqueado = localStorage.getItem("novenasOcultas") === "true";
-    const visibles = novenas.filter(n => !n.oculta || desbloqueado);
-    let botones = "";
-    visibles.forEach(novena => {
-        botones += `<button onclick="abrirNovena('${novena.id}')">${novena.nombre}</button>`;
-    });
-    const aviso = desbloqueado
+    return novenas.filter(novena => !novena.oculta || desbloqueado);
+}
+
+function esFavorita(id){
+    return localStorage.getItem(`novenaFavorita_${id}`) === "true";
+}
+
+function obtenerFavoritasVisibles(){
+    return obtenerNovenasVisibles().filter(novena => esFavorita(novena.id));
+}
+
+function alternarFavorita(id, boton, soloFavoritas){
+    const marcada = !esFavorita(id);
+    const clave = `novenaFavorita_${id}`;
+    if (marcada) {
+        localStorage.setItem(clave, "true");
+    } else {
+        localStorage.removeItem(clave);
+    }
+
+    if (soloFavoritas && !marcada) {
+        const fila = boton.closest(".fila-novena");
+        const siguienteFila = fila.nextElementSibling || fila.previousElementSibling;
+        if (siguienteFila) {
+            siguienteFila.querySelector(".boton-favorita").focus();
+            fila.remove();
+        } else {
+            mostrarLista(true);
+            app.querySelector(".pie-fijo button").focus();
+        }
+        return;
+    }
+    boton.setAttribute("aria-pressed", String(marcada));
+    boton.textContent = marcada ? "♥" : "♡";
+}
+
+function mostrarLista(soloFavoritas = false){
+    const visibles = soloFavoritas ? obtenerFavoritasVisibles() : obtenerNovenasVisibles();
+    const botones = visibles.map(novena => {
+        const marcada = esFavorita(novena.id);
+        return `
+            <div class="fila-novena">
+                <button onclick="abrirNovena('${novena.id}', ${soloFavoritas})">${novena.nombre}</button>
+                <button class="boton-favorita" aria-label="Favorita: novena ${novena.nombre}"
+                    aria-pressed="${marcada}" onclick="alternarFavorita('${novena.id}', this, ${soloFavoritas})">
+                    ${marcada ? "♥" : "♡"}
+                </button>
+            </div>`;
+    }).join("");
+    const aviso = !soloFavoritas && localStorage.getItem("novenasOcultas") === "true"
         ? `<p style="color:#ffd700; font-size:0.85em; margin-bottom:8px;"> Novenas en desarrollo visibles</p>`
         : "";
     app.innerHTML = `
         <div class="container scroll-interno">
             <div class="cabecera-fija">
-                <h1>Lista de novenas</h1>
+                <h1>${soloFavoritas ? "Novenas favoritas" : "Lista de novenas"}</h1>
                 ${aviso}
             </div>
             <div class="cuerpo-scroll">
-                ${botones}
+                ${botones || "<p>Aún no tienes novenas favoritas.</p>"}
             </div>
             <div class="pie-fijo">
                 <button onclick="mostrarInicio()">Volver</button>
@@ -278,54 +371,103 @@ function mostrarLista(){
 // REZAR CORONILLA
 // --------------------
 
-    function iniciarCoronillaSecuencia(id){
-        coronillaActual = id;
-        pasoCoronilla = 0;
-        mostrarPasoCoronilla();
+    function obtenerGrupoRosarioDelDia(){
+        const dia = new Date().getDay();
+        return Rosario.find(grupo => grupo.dias.includes(dia));
     }
 
-    function rezarCoronilla(id){
-        console.log("ID recibido:", id);
-        console.log("Datos:", contenidoNovenas[id]);
-        entrarModoOracion();
-        coronillaActual = id;
-        pasoCoronilla = 0;
-        const novenaData = contenidoNovenas[id];
-        if(!novenaData || !novenaData.coronilla){
-            console.error("No hay coronilla para:", id);
+    function mostrarMenuRosario(){
+        const grupoDelDia = obtenerGrupoRosarioDelDia();
+        const botonGrupo = (grupo, etiqueta) => grupoRosarioDisponible(grupo)
+            ? `<button onclick="rezarRosario('${grupo.id}')">${etiqueta}</button>`
+            : `<button disabled>${etiqueta} (próximamente)</button>`;
+        setBackground('Portada1.jpg');
+        app.innerHTML = `
+            <div class="container">
+                <h1>Rezar el Rosario</h1>
+                ${grupoDelDia ? botonGrupo(grupoDelDia, `Rosario del día · ${grupoDelDia.nombre}`) : ""}
+                <h2>Escoger los misterios</h2>
+                ${Rosario.map(grupo => botonGrupo(grupo, grupo.nombre)).join("")}
+                ${esAppNativa ? '<button onclick="programarRecordatorio(\'rosario\', true)">Recordatorio diario</button>' : ""}
+                <button onclick="mostrarInicio()">Volver</button>
+            </div>`;
+    }
+
+    function grupoRosarioDisponible(grupo){
+        const misterios = grupo.recorrido.filter(paso => typeof paso === "object");
+        return misterios.length === 5 && misterios.every(({ titulo, texto }) =>
+            titulo?.trim() && texto?.trim() && texto.trim() !== "Rellenar"
+        );
+    }
+
+    function rezarRosario(id){
+        const grupo = Rosario.find(grupo => grupo.id === id);
+        if (grupo && grupoRosarioDisponible(grupo)) rezarCoronilla(grupo);
+    }
+
+    function obtenerPasosCoronilla(origen){
+        // El rosario integrado conserva los misterios del día en que se abrió el flujo.
+        const paso = secuenciaActual?.pasos[secuenciaActual.indice];
+        if (secuenciaActual?.id === origen && paso?.recorrido) return paso.recorrido;
+        if (secuenciaActual?.id === origen && paso?.coronilla) return paso.coronilla;
+        return origen?.recorrido ?? origen?.pasos ?? contenidoNovenas[origen]?.coronilla;
+    }
+
+    function rezarCoronilla(origen){
+        // El acceso directo de la Virgen del Rosario abre el rosario habitual del día.
+        if (contenidoNovenas[origen]?.rosarioDelDia) {
+            rezarRosario(obtenerGrupoRosarioDelDia()?.id);
+            return;
+        }
+        const data = contenidoNovenas[origen];
+        if (data?.novena?.[0]?.coronilla) {
+            const hoy = new Date();
+            const diaLiturgico = hoy.getMonth() === 11 ? hoy.getDate() - 16 : 0;
+            const dia = localStorage.getItem("inicioNovena_" + origen)
+                ? calcularDiaNovena(origen)
+                : (data.novena[diaLiturgico - 1] ? diaLiturgico : 1);
+            origen = { id: origen, pasos: data.novena[dia - 1].coronilla };
+        }
+        if (!obtenerPasosCoronilla(origen)?.length) {
             alert("Esta novena no tiene coronilla disponible");
             return;
         }
+        coronillaActual = origen;
+        pasoCoronilla = 0;
+        if (origen.recorrido) setBackground(origen.imagen, 'Portada1.jpg');
+        entrarModoOracion();
         mostrarPasoCoronilla();
     }
 
     function salirCoronilla(){
+        if (secuenciaActual) {
+            salirFlujoNovena();
+            return;
+        }
+        const eraRosario = Boolean(coronillaActual?.recorrido);
         coronillaActual = null;
         secuenciaActual = null;
         salirModoOracion();
-        mostrarInicio();
+        if (eraRosario) mostrarMenuRosario();
+        else mostrarInicio();
     }
 
     function mostrarPasoCoronilla(){
-    if(!coronillaActual || !contenidoNovenas[coronillaActual]){
-        alert("Error al cargar la coronilla");
-        secuenciaActual = null;
-        mostrarInicio();
-        return;
-    }
-    const pasos = contenidoNovenas[coronillaActual].coronilla;
+    const pasos = obtenerPasosCoronilla(coronillaActual);
     if(!pasos){
         alert("No hay pasos en esta coronilla");
         return;
     }
-    const texto = pasos[pasoCoronilla];
+    const paso = pasos[pasoCoronilla];
+    const { titulo, texto } = typeof paso === "string" ? { texto: paso } : paso;
+    const esRosario = Boolean(coronillaActual.recorrido);
     let contador = "";
     let puntos = "";
     let numActual = 0;
     let i = pasoCoronilla;
-    while(i >= 0 && pasos[i] === texto) { numActual++; i--; }
+    while(i >= 0 && pasos[i] === paso) { numActual++; i--; }
     let j = pasoCoronilla + 1;
-    while(j < pasos.length && pasos[j] === texto) { j++; }
+    while(j < pasos.length && pasos[j] === paso) { j++; }
     let totalRepeticiones = numActual + (j - (pasoCoronilla + 1));
     if(totalRepeticiones > 1) {
         contador = `Repetición ${numActual} de ${totalRepeticiones}`;
@@ -334,7 +476,9 @@ function mostrarLista(){
         }
     }
     const contenedorExistente = document.querySelector('.texto-coronilla');
-    if(contenedorExistente && contenedorExistente.textContent.trim() === texto.trim()){
+    if(!titulo && contenedorExistente && !document.querySelector('.titulo-coronilla') &&
+        contenedorExistente.textContent.trim() === texto.trim() &&
+        (!esRosario || totalRepeticiones > 1)){
         document.querySelector('.contador').textContent = contador;
         document.querySelector('.rosario').textContent = puntos;
         return;
@@ -342,6 +486,7 @@ function mostrarLista(){
     app.innerHTML = `
         <div class="container scroll-interno">
             <div class="cabecera-fija">
+                ${titulo ? `<h3 class="titulo-coronilla">${titulo}</h3>` : ""}
                 <div class="contador">${contador}</div>
                 <div class="rosario">${puntos}</div>
             </div>
@@ -350,7 +495,7 @@ function mostrarLista(){
             </div>
             <div class="pie-fijo botones">
                 <button onclick="anterior()">Anterior</button>
-                <button onclick="siguientePasoCoronilla()">Continuar</button>
+                <button onclick="siguientePasoCoronilla()">${esRosario && pasoCoronilla === pasos.length - 1 ? "Terminar" : "Continuar"}</button>
                 <button onclick="salirCoronilla()">Salir</button>
             </div>
         </div>
@@ -358,20 +503,23 @@ function mostrarLista(){
 }
 
     function siguientePasoCoronilla(){
-        let pasos = contenidoNovenas[coronillaActual].coronilla;
+        const pasos = obtenerPasosCoronilla(coronillaActual);
+        if (!pasos) return;
         if(pasoCoronilla < pasos.length - 1){
             pasoCoronilla++;
             mostrarPasoCoronilla();
+        } else if (coronillaActual.recorrido) {
+            salirCoronilla();
         } else {
             if(secuenciaActual){
-                secuenciaActual.paso = "letania";
-                mostrarPaso();
+                siguientePaso();
             } else {
-                const data = contenidoNovenas[coronillaActual];
+                const id = coronillaActual.id ?? coronillaActual;
+                const data = contenidoNovenas[id];
                 if(data && data.letanias){
                     const quiere = confirm("¿Quieres rezar las letanías?");
                     if(quiere){
-                        rezarLetanias(coronillaActual);
+                        rezarLetanias(id);
                     } else {
                         mostrarInicio();
                     }
@@ -386,20 +534,15 @@ function mostrarLista(){
         if(pasoCoronilla > 0){
             pasoCoronilla--;
             mostrarPasoCoronilla();
+        } else if (coronillaActual?.recorrido) {
+            salirCoronilla();
         } else {
             // Estamos en el primer paso de la coronilla
-            if(secuenciaActual && secuenciaActual.paso === "coronilla"){
-                // La coronilla forma parte de una novena en curso:
-                // volvemos al último bloque del día que se acaba de leer
-                const { id, dia } = secuenciaActual;
-                const totalBloques = contenidoNovenas[id].novena[dia-1].contenido.length;
-                coronillaActual = null;
-                secuenciaActual.paso = "dia";
-                secuenciaActual.bloque = totalBloques - 1;
-                mostrarPaso();
+            if(secuenciaActual){
+                anteriorPaso();
             } else {
                 // Coronilla rezada de forma independiente: volvemos al menú de esa novena, no al menú raíz
-                const id = coronillaActual;
+                const id = coronillaActual.id ?? coronillaActual;
                 coronillaActual = null;
                 salirModoOracion();
                 abrirNovena(id);
@@ -457,81 +600,81 @@ function mostrarLista(){
     async function abandonarNovena(id){
         localStorage.removeItem("inicioNovena_" + id);
         localStorage.removeItem(`ultimoRezo_${id}`);
-        await eliminarRecordatorio(id);
+        if (esAppNativa) await eliminarRecordatorio(id);
         secuenciaActual = null;
         salirModoOracion();
         mostrarInicio();
     }
 
-    function iniciarFlujoNovena(id){
-        const dia = calcularDiaNovena(id);
-        secuenciaActual = {
-            id: id,
-            dia: dia,
-            paso: "dia",
-            bloque: 0
-        };
+    function iniciarFlujoNovena(id, dia = calcularDiaNovena(id)){
+        const data = contenidoNovenas[id];
+        const diaDeNovena = data?.novena?.[dia - 1];
+        const bloques = diaDeNovena?.contenido;
+        if (!bloques?.length) return;
+        const pasos = bloques.filter(bloque => bloque.tipo !== "oracionFinal");
+        // El recorrido del rosario ya trae sus letanías.
+        const rosarioDelDia = data.rosarioDelDia ? obtenerGrupoRosarioDelDia()?.recorrido : null;
+        for (const opcion of opcionesFlujoNovena) {
+            if (!incluirEnFlujoNovena(opcion)) continue;
+            if (opcion.tipo === "letanias" && pasos.some(paso => paso.tipo === "coronilla" && paso.recorrido)) continue;
+            const recorrido = opcion.tipo === "coronilla" ? rosarioDelDia : null;
+            if (recorrido?.length) pasos.push({ tipo: opcion.tipo, opcional: true, recorrido });
+            else if (opcion.tipo === "coronilla" && diaDeNovena.coronilla?.length) {
+                pasos.push({ tipo: opcion.tipo, opcional: true, coronilla: diaDeNovena.coronilla });
+            }
+            else if (data[opcion.tipo]?.length) pasos.push({ tipo: opcion.tipo, opcional: true });
+        }
+        pasos.push(...bloques.filter(bloque => bloque.tipo === "oracionFinal"));
+        secuenciaActual = { id, dia, pasos, indice: 0 };
         mostrarPaso();
     }
 
     function siguientePaso(){
-        if(!secuenciaActual) return;
-        if(secuenciaActual.paso === "dia"){
-            secuenciaActual.paso = "coronilla";
-        }
-        else if(secuenciaActual.paso === "coronilla"){
-            secuenciaActual.paso = "letania";
-        }
-        else {
+        if (!secuenciaActual) return;
+        if (secuenciaActual.indice === secuenciaActual.pasos.length - 1) {
             finalizarSecuencia();
             return;
         }
+        secuenciaActual.indice++;
         mostrarPaso();
-    }
-
-    function siguienteBloque(){
-        const { id, dia, bloque } = secuenciaActual;
-        const data = contenidoNovenas[id];
-        const totalBloques = data.novena[dia-1].contenido.length;
-        if(bloque < totalBloques - 1){
-            secuenciaActual.bloque++;
-            mostrarPaso();
-        } else {
-            siguientePaso();
-        }
     }
 
     function anterior(){
         if(coronillaActual !== null){
             anteriorPasoCoronilla();
-            return;
-        }
-        if(secuenciaActual && secuenciaActual.paso === "dia"){
-            anteriorBloque();
-            return;
+        } else if (secuenciaActual) {
+            anteriorPaso();
         }
     }
 
-    function anteriorBloque(){
-        if(!secuenciaActual) return;
-        if(secuenciaActual.paso !== "dia") return;
-        if(secuenciaActual.bloque > 0){
-            secuenciaActual.bloque--;
-            mostrarPaso();
-        } else {
-            // Ya estamos en el primer bloque: salimos al menú de la novena
+    function anteriorPaso(){
+        if (secuenciaActual.indice === 0) {
             salirFlujoNovena();
+            return;
         }
+        secuenciaActual.indice--;
+        mostrarPaso(true);
+    }
+
+    function botonesFlujoNovena(){
+        const { indice, pasos } = secuenciaActual;
+        const etiqueta = indice === pasos.length - 1 ? "Terminar" : "Siguiente";
+        return `
+            <button onclick="anterior()">Anterior</button>
+            <button onclick="siguientePaso()">${etiqueta}</button>
+            <button onclick="salirFlujoNovena()">Salir</button>`;
     }
 
     function salirFlujoNovena(){
         const id = secuenciaActual.id;
         secuenciaActual = null;
+        coronillaActual = null;
         salirModoOracion();
         abrirNovena(id);
     }
 
     async function finalizarSecuencia(){
+        coronillaActual = null;
         if(!secuenciaActual){
             alert("Has terminado la coronilla.");
             secuenciaActual = null;
@@ -552,7 +695,7 @@ function mostrarLista(){
             return;
         }
         if(dia === getTotalDiasNovena(id)){
-            await eliminarRecordatorio(id);
+            if (esAppNativa) await eliminarRecordatorio(id);
             mostrarFelicitacion(id);
             return;
         }
@@ -572,26 +715,21 @@ function mostrarLista(){
             </div>
             `;
     }
-        function mostrarPaso(){
-        const {id, paso} = secuenciaActual;
-        const data = contenidoNovenas[id];
-        if(paso === "dia"){
-            mostrarDiaNovena(id);
-        }
-        else if(paso === "coronilla"){
-            if(data && data.coronilla) {
-                iniciarCoronillaSecuencia(id);
-            } else {
-                secuenciaActual.paso = "letania";
-                mostrarPaso();
-            }
-        }
-        else if(paso === "letania"){
-            if(data && data.letanias){
-                rezarLetanias(id);
-            } else {
-                finalizarSecuencia();
-            }
+    function mostrarPaso(haciaAtras = false){
+        const { id, dia, pasos, indice } = secuenciaActual;
+        const paso = pasos[indice];
+        coronillaActual = null;
+        if (!paso.opcional) {
+            mostrarDiaNovena(id, dia, paso);
+        } else if (paso.tipo === "coronilla") {
+            coronillaActual = id;
+            // Al retroceder, abre el último paso del recorrido que se inició.
+            pasoCoronilla = haciaAtras ? obtenerPasosCoronilla(id).length - 1 : 0;
+            mostrarPasoCoronilla();
+        } else if (paso.tipo === "letanias") {
+            rezarLetanias(id, true);
+        } else {
+            rezarOracion(id, true);
         }
     }
 
@@ -603,13 +741,7 @@ function mostrarLista(){
     function iniciarNovena(id){
         let hoy = new Date().toISOString().split("T")[0];
         localStorage.setItem("inicioNovena_"+id, hoy);
-        secuenciaActual = {
-            id: id,
-            dia: 1,
-            paso: "dia",
-            bloque: 0
-        };
-        mostrarPaso();
+        iniciarFlujoNovena(id, 1);
     }
 
     function calcularDiaNovena(id){
@@ -624,26 +756,14 @@ function mostrarLista(){
         return dia;
     }
 
-    function mostrarDiaNovena(id){
-    const data = contenidoNovenas[id];
-    if(!secuenciaActual){
-        const dia = calcularDiaNovena(id);
-        secuenciaActual = { id, dia, paso: "dia", bloque: 0 };
-    }
-    const dia = secuenciaActual.dia;
-    const bloqueIndex = secuenciaActual.bloque;
-    const diaData = data.novena[dia-1];
-    const bloque = diaData.contenido[bloqueIndex];
-    if(!bloque){
-        finalizarSecuencia();
-        return;
-    }
+    function mostrarDiaNovena(id, dia, bloque){
     let texto = bloque.texto;
     if(Array.isArray(texto)){
         texto = texto.join("<br><br>");
     }
     texto = texto.trim();
-    const tituloHTML = bloque.titulo ? `<h3>${bloque.titulo}</h3>` : "";
+    const titulo = bloque.tipo === "oracionFinal" ? "Oración final" : bloque.titulo;
+    const tituloHTML = titulo ? `<h3>${titulo}</h3>` : "";
     const novena = novenas.find(n => n.id === id);
     if(novena && novena.imagen){
         setBackground(novena.imagen);
@@ -658,9 +778,7 @@ function mostrarLista(){
                 <div class="texto-justificado">${texto}</div>
             </div>
             <div class="pie-fijo botones">
-                <button onclick="anterior()">Anterior</button>
-                <button onclick="siguienteBloque()">Siguiente</button>
-                <button onclick="salirFlujoNovena()">Salir</button>
+                ${botonesFlujoNovena()}
             </div>
         </div>
         `;
@@ -676,8 +794,7 @@ function mostrarLista(){
         let nuevaFecha = new Date(hoy);
         nuevaFecha.setDate(hoy.getDate() - (dia - 1));
         localStorage.setItem("inicioNovena_" + id, nuevaFecha.toISOString().split("T")[0]);
-        secuenciaActual = { id, dia, paso: "dia", bloque: 0 };
-        mostrarDiaNovena(id);
+        iniciarFlujoNovena(id, dia);
     }
 
 // Novenas en curso
@@ -747,7 +864,7 @@ function mostrarLista(){
     window.abandonarNovena = abandonarNovena;                   
     window.mostrarInicioNovena = mostrarInicioNovena;           
 
-    function abrirNovena(id) {
+    function abrirNovena(id, desdeFavoritas = false) {
         const novena = getNovena(id);
         const botones = crearBotonesNovena(id, novena);
         app.innerHTML = `
@@ -755,7 +872,7 @@ function mostrarLista(){
                 <h1>${novena.nombre}</h1>
                 ${botones}
                 <br>
-                <button onclick="mostrarLista()">Volver</button>
+                <button onclick="mostrarLista(${desdeFavoritas})">Volver</button>
             </div>
         `;
         setBackground(novena.imagen);
@@ -765,8 +882,8 @@ function mostrarLista(){
 // REZAR Letanías y Oración
 // --------------------
 
-    function rezarLetanias(id){
-    entrarModoOracion();
+    function rezarLetanias(id, enFlujo = false){
+    if (!enFlujo) entrarModoOracion();
     const data = contenidoNovenas[id];
     if(!data || !data.letanias){
         alert("Esta novena no tiene letanías");
@@ -775,8 +892,8 @@ function mostrarLista(){
     let texto = data.letanias;
     if(Array.isArray(texto)) texto = texto.join("\n\n");
     texto = texto.trim();
-    const botonAccion = secuenciaActual
-        ? `<button onclick="finalizarSecuencia()">Terminar</button>`
+    const botonAccion = enFlujo
+        ? botonesFlujoNovena()
         : `<button onclick="salirModoOracion(); abrirNovena('${id}')">Volver</button>`;
     app.innerHTML = `
     <div class="container scroll-interno">
@@ -786,15 +903,15 @@ function mostrarLista(){
         <div class="cuerpo-scroll">
             <div class="letanias">${texto}</div>
         </div>
-        <div class="pie-fijo">
+        <div class="pie-fijo${enFlujo ? ' botones' : ''}">
             ${botonAccion}
         </div>
     </div>
     `;
 }
 
-function rezarOracion(id){
-    entrarModoOracion();
+function rezarOracion(id, enFlujo = false){
+    if (!enFlujo) entrarModoOracion();
     const data = contenidoNovenas[id];
     if(!data || !data.oracion){
         alert("Esta novena no tiene oración");
@@ -813,8 +930,8 @@ function rezarOracion(id){
         <div class="cuerpo-scroll">
             <div class="oracion">${texto}</div>
         </div>
-        <div class="pie-fijo">
-            <button onclick="salirModoOracion(); abrirNovena('${id}')">Volver</button>
+        <div class="pie-fijo${enFlujo ? ' botones' : ''}">
+            ${enFlujo ? botonesFlujoNovena() : `<button onclick="salirModoOracion(); abrirNovena('${id}')">Volver</button>`}
         </div>
     </div>
     `;
@@ -845,7 +962,11 @@ if (esAppNativa) {
 
     LocalNotifications.addListener("localNotificationActionPerformed", (event) => {
         const idNovena = event.notification?.extra?.idNovena;
-        if (idNovena) rezarNovena(idNovena);
+        if (idNovena === "rosario") {
+            const grupo = obtenerGrupoRosarioDelDia();
+            if (grupo && grupoRosarioDisponible(grupo)) rezarRosario(grupo.id);
+            else mostrarMenuRosario();
+        } else if (idNovena) rezarNovena(idNovena);
     });
 
     pedirPermisoNotificaciones = async function(){
@@ -866,6 +987,27 @@ if (esAppNativa) {
             alert("Sin permiso de notificaciones no podemos avisarte. Actívalas en los ajustes del móvil.");
             return;
         }
+        if (id === "rosario") {
+            const [hour, minute] = valorInput.split(":").map(Number);
+            try {
+                await LocalNotifications.schedule({ notifications: [{
+                    id: idNotificacionNativa(id, 0),
+                    title: "Momento de oración",
+                    body: "Recuerda rezar hoy el Rosario.",
+                    schedule: { on: { hour, minute, second: 0 }, allowWhileIdle: true },
+                    extra: { idNovena: id }
+                }] });
+                const recordatorios = obtenerRecordatorios().filter(recordatorio => recordatorio.id !== id);
+                recordatorios.push({ id, hora: valorInput });
+                localStorage.setItem("recordatorios", JSON.stringify(recordatorios));
+            } catch (error) {
+                console.error("No se pudo programar el recordatorio del Rosario:", error);
+                alert("No se pudo guardar el recordatorio del Rosario.");
+                return;
+            }
+            mostrarMenuRosario();
+            return;
+        }
         let fechaBase, horaProgramada;
         if (esSeguimiento) {
             const [h, m] = valorInput.split(":");
@@ -879,10 +1021,6 @@ if (esAppNativa) {
         }
 
         const registro = { id, inicio: fechaBase.getTime(), hora: horaProgramada };
-        const todos = JSON.parse(localStorage.getItem("recordatorios")) || [];
-        const filtrados = todos.filter(r => r.id !== id);
-        filtrados.push(registro);
-        localStorage.setItem("recordatorios", JSON.stringify(filtrados));
 
         const totalDias = getTotalDiasNovena(id);
         const novena = novenas.find(n => n.id === id);
@@ -912,16 +1050,18 @@ if (esAppNativa) {
 
         await LocalNotifications.schedule({ notifications: notificaciones });
 
+        const todos = obtenerRecordatorios().filter(recordatorio =>
+            recordatorio.id !== id || recordatorio.inicio !== registro.inicio
+        );
+        todos.push(registro);
+        localStorage.setItem("recordatorios", JSON.stringify(todos));
+
         alert("¡Recordatorio guardado! Te avisaremos cada día a las " + horaProgramada + ".");
         secuenciaActual = null;
         mostrarInicio();
     };
 
     eliminarRecordatorio = async function(id){
-        let todos = JSON.parse(localStorage.getItem("recordatorios")) || [];
-        todos = todos.filter(r => r.id !== id);
-        localStorage.setItem("recordatorios", JSON.stringify(todos));
-
         const pendientes = await LocalNotifications.getPending();
         const aCancelar = pendientes.notifications
             .filter(n => n.extra && n.extra.idNovena === id)
@@ -929,6 +1069,8 @@ if (esAppNativa) {
         if (aCancelar.length > 0) {
             await LocalNotifications.cancel({ notifications: aCancelar });
         }
+        const todos = obtenerRecordatorios().filter(r => r.id !== id);
+        localStorage.setItem("recordatorios", JSON.stringify(todos));
     };
 
     registrarRezoCompletado = async function(id){
@@ -949,46 +1091,13 @@ if (esAppNativa) {
     };
 
 } else {
-     eliminarRecordatorio = async function(id) {
-        try {
-            let todos = JSON.parse(localStorage.getItem("recordatorios")) || [];
-            todos = todos.filter(r => r.id !== id);
-            localStorage.setItem("recordatorios", JSON.stringify(todos));
-            if ("serviceWorker" in navigator) {
-                const reg = await navigator.serviceWorker.getRegistration();
-                if (reg && reg.active) reg.active.postMessage({ tipo: "cancelar", idNovena: id });
-            }
-        } catch (e) {
-            console.log("No se pudo cancelar el recordatorio:", e);
-        }
-    };
-
     registrarRezoCompletado = async function(id) {
-        try {
-            const hoyString = new Date().toISOString().split("T")[0];
-            localStorage.setItem(`ultimoRezo_${id}`, hoyString);
-            if ("serviceWorker" in navigator) {
-                const reg = await navigator.serviceWorker.getRegistration();
-                if (reg && reg.active) reg.active.postMessage({ tipo: "marcarRezado", idNovena: id });
-            }
-        } catch (e) {
-            console.log("No se pudo registrar el rezo:", e);
-        }
+        const hoyString = new Date().toISOString().split("T")[0];
+        localStorage.setItem(`ultimoRezo_${id}`, hoyString);
     };
 
-    // ────────────────────────────────────────────
-    // VERSIÓN WEB (GitHub Pages) — se mantiene el sistema anterior, sin tocar
-    // ────────────────────────────────────────────
     if ("serviceWorker" in navigator) {
         navigator.serviceWorker.register("service-worker.js")
-            .then(reg => {
-                console.log("Service Worker registrado");
-                navigator.serviceWorker.addEventListener("message", event => {
-                    if (event.data.tipo === "abrirNovena") {
-                        rezarNovena(event.data.idNovena);
-                    }
-                });
-            })
             .catch(err => console.error("Error al registrar SW:", err));
     }
 
@@ -1000,64 +1109,6 @@ if (esAppNativa) {
             rezarNovena(novenaParam);
         }
     });
-
-    pedirPermisoNotificaciones = async function() {
-        if (!("Notification" in window)) return false;
-        if (Notification.permission === "granted") return true;
-        if (Notification.permission === "denied") return false;
-        const resultado = await Notification.requestPermission();
-        return resultado === "granted";
-    };
-
-    guardarNuevoRecordatorio = async function(id, esSeguimiento) {
-        const valorInput = document.getElementById("fechaRecordatorio").value;
-        if (!valorInput) {
-            alert("Por favor, selecciona una fecha u hora.");
-            return;
-        }
-        const tienePermiso = await pedirPermisoNotificaciones();
-        if (!tienePermiso) {
-            alert("Sin permiso de notificaciones no podemos avisarte. Actívalas en los ajustes del móvil.");
-            return;
-        }
-        let fechaBase, horaProgramada;
-        if (esSeguimiento) {
-            const [h, m] = valorInput.split(":");
-            fechaBase = new Date();
-            fechaBase.setHours(parseInt(h), parseInt(m), 0, 0);
-            if (fechaBase <= new Date()) fechaBase.setDate(fechaBase.getDate() + 1);
-            horaProgramada = valorInput;
-        } else {
-            fechaBase = new Date(valorInput);
-            horaProgramada = `${String(fechaBase.getHours()).padStart(2,"0")}:${String(fechaBase.getMinutes()).padStart(2,"0")}`;
-        }
-        const registro = { id, inicio: fechaBase.getTime(), hora: horaProgramada };
-        const todos = JSON.parse(localStorage.getItem("recordatorios")) || [];
-        const filtrados = todos.filter(r => r.id !== id);
-        filtrados.push(registro);
-        localStorage.setItem("recordatorios", JSON.stringify(filtrados));
-        const totalDias = getTotalDiasNovena(id);
-        const novena = novenas.find(n => n.id === id);
-        const notificaciones = [];
-        for (let dia = 0; dia < totalDias; dia++) {
-            const fechaDia = new Date(fechaBase);
-            fechaDia.setDate(fechaBase.getDate() + dia);
-            notificaciones.push({ idNovena: id, nombreNovena: novena.nombre, timestamp: fechaDia.getTime(), esRecordatorio: false });
-            const fechaRecordatorio = new Date(fechaDia);
-            fechaRecordatorio.setHours(fechaRecordatorio.getHours() + 2);
-            notificaciones.push({ idNovena: id, nombreNovena: novena.nombre, timestamp: fechaRecordatorio.getTime(), esRecordatorio: true });
-        }
-        const sw = await navigator.serviceWorker.ready;
-        if (sw.active) {
-            sw.active.postMessage({ tipo: "programar", recordatorios: notificaciones });
-        } else {
-            alert("Hubo un problema al guardar el recordatorio. Cierra y vuelve a abrir la app e inténtalo de nuevo.");
-            return;
-        }
-        alert("¡Recordatorio guardado! Te avisaremos cada día a las " + horaProgramada + ".");
-        secuenciaActual = null;
-        mostrarInicio();
-    };
 }
 
 function formatearFechaParaInput(fecha){
@@ -1067,15 +1118,53 @@ function formatearFechaParaInput(fecha){
     return `${y}-${m}-${d}T08:00`;
 }
 
+function obtenerRecordatorios() {
+    return JSON.parse(localStorage.getItem("recordatorios")) || [];
+}
+
+function confirmarOtroRecordatorioNovena(id) {
+    const ahora = Date.now();
+    const activos = obtenerRecordatorios().filter(recordatorio => {
+        if (recordatorio.id !== id || !Number.isFinite(recordatorio.inicio)) return false;
+        const ultimoAviso = new Date(recordatorio.inicio);
+        ultimoAviso.setDate(ultimoAviso.getDate() + getTotalDiasNovena(id) - 1);
+        ultimoAviso.setHours(ultimoAviso.getHours() + 2);
+        return ultimoAviso.getTime() > ahora;
+    });
+    if (!activos.length) return true;
+
+    const horarios = activos.map(({ inicio, hora }) =>
+        `el ${new Date(inicio).toLocaleDateString("es-ES")} a las ${hora}`
+    );
+    const aviso = horarios.length === 1
+        ? `Ya tiene programado un recordatorio para ${horarios[0]}.`
+        : `Ya tiene programados recordatorios para ${horarios.join(", ")}.`;
+    return confirm(`${aviso} ¿Quiere añadir otro recordatorio?`);
+}
+
+async function desactivarRecordatorioRosario() {
+    try {
+        await eliminarRecordatorio("rosario");
+        mostrarMenuRosario();
+    } catch (error) {
+        console.error("No se pudo desactivar el recordatorio del Rosario:", error);
+        alert("No se pudo desactivar el recordatorio del Rosario.");
+    }
+}
+
 function programarRecordatorio(id, esSeguimiento = false) {
-    const titulo = esSeguimiento
+    const esRosario = id === "rosario";
+    if (!esAppNativa) return;
+    if (!esRosario && !confirmarOtroRecordatorioNovena(id)) return;
+    const recordatorioRosario = esRosario ? obtenerRecordatorios().find(recordatorio => recordatorio.id === id) : null;
+    const titulo = esRosario ? "¿A qué hora quieres rezar el Rosario cada día?" : esSeguimiento
         ? "¿A qué hora quieres rezar cada día?"
         : "¿Cuándo quieres empezar la novena?";
     const inputType = esSeguimiento ? "time" : "datetime-local";
     const novena = novenas.find(n => n.id === id);
     let botonFechaOficial = "";
     if(!esSeguimiento && novena && novena.fechaOficial){
-        const fechaOficial = calcularFechaOficialInicio(novena.fechaOficial);
+        const fechaOficial = calcularFechaOficialInicio(novena);
         if(fechaOficial){
             const valorISO = formatearFechaParaInput(fechaOficial);
             const textoBoton = `Usar fecha oficial de inicio (${fechaOficial.getDate()}/${fechaOficial.getMonth()+1})`;
@@ -1084,16 +1173,18 @@ function programarRecordatorio(id, esSeguimiento = false) {
     }
     app.innerHTML = `
     <div class="container">
-        <h1>Recordatorio</h1>
+        <h1>${esRosario ? "Recordatorio del Rosario" : "Recordatorio"}</h1>
         <p style="color:white; margin-bottom:20px;">${titulo}</p>
         <input type="${inputType}" id="fechaRecordatorio"
                style="padding:10px; border-radius:8px; border:none; width:80%;">
         ${botonFechaOficial}
         <br><br>
         <button onclick="guardarNuevoRecordatorio('${id}', ${esSeguimiento})">Guardar recordatorio</button>
-        <button onclick="${esSeguimiento ? "mostrarInicio()" : `abrirNovena('${id}')`}">Tal vez luego</button>
+        ${recordatorioRosario ? '<button onclick="desactivarRecordatorioRosario()">Desactivar recordatorio</button>' : ""}
+        <button onclick="${esRosario ? "mostrarMenuRosario()" : esSeguimiento ? "mostrarInicio()" : `abrirNovena('${id}')`}">${esRosario ? "Volver" : "Tal vez luego"}</button>
     </div>
     `;
+    if (recordatorioRosario) document.getElementById("fechaRecordatorio").value = recordatorioRosario.hora;
 }
 
 function mostrarFelicitacion(id) {
@@ -1118,11 +1209,62 @@ function mostrarFelicitacion(id) {
 // ══════════════════════════════════════════════════
 
 // ══════════════════════════════════════════════════
-// BLOQUE CONTACTO
+// OPCIONES Y CONTACTO
 // ══════════════════════════════════════════════════
-function mostrarContacto(){
+function aplicarTamanoLetra(){
+    document.body.style.setProperty("--escala-letra", tamanosLetra[tamanoLetra]);
+}
+
+function cambiarTamanoLetra(tamano){
+    if (!Object.hasOwn(tamanosLetra, tamano)) return;
+    tamanoLetra = tamano;
+    aplicarTamanoLetra();
+    localStorage.setItem("tamanoLetra", tamanoLetra);
+}
+
+function mostrarOpciones(){
     app.innerHTML = `
     <div class="container">
+        <h1>Opciones</h1>
+        <label for="tamanoLetra">Tamaño de letra</label>
+        <select id="tamanoLetra" onchange="cambiarTamanoLetra(this.value)">
+            <option value="pequeno">Pequeño</option>
+            <option value="normal">Normal</option>
+            <option value="grande">Grande</option>
+            <option value="muyGrande">Muy grande</option>
+        </select>
+        <button onclick="mostrarOpcionesFlujoNovena()">Cómo rezar mi novena</button>
+        <button onclick="mostrarContacto()">Contáctanos</button>
+        <button onclick="mostrarInicio()">Atrás</button>
+    </div>
+    `;
+    document.getElementById("tamanoLetra").value = tamanoLetra;
+}
+
+function incluirEnFlujoNovena(opcion){
+    const valor = localStorage.getItem(`flujoNovena_${opcion.tipo}`);
+    return valor === null ? opcion.activadaPorDefecto : valor === "true";
+}
+
+function mostrarOpcionesFlujoNovena(){
+    const opciones = opcionesFlujoNovena.map(opcion => `
+        <label>
+            <input type="checkbox" ${incluirEnFlujoNovena(opcion) ? "checked" : ""}
+                onchange="localStorage.setItem('flujoNovena_${opcion.tipo}', this.checked)">
+            ${opcion.etiqueta}
+        </label>`).join("");
+    app.innerHTML = `
+    <div class="container" data-pantalla="flujo-novena">
+        <h1>Cómo rezar mi novena</h1>
+        <p>Además de los textos propios del día, ¿Qué quieres rezar cada día en tu novena?</p>
+        <div class="opciones-flujo-novena">${opciones}</div>
+        <button onclick="mostrarOpciones()">Atrás</button>
+    </div>`;
+}
+
+function mostrarContacto(){
+    app.innerHTML = `
+    <div class="container" data-pantalla="contacto">
         <h1>Contáctanos</h1>
         <p style="color:white; margin-bottom:20px;">
             ¿Alguna sugerencia, una novena que le gustaría ver aquí, o algún fallo que haya encontrado? Cuéntenoslo con confianza, leemos todos los mensajes.
@@ -1132,7 +1274,7 @@ function mostrarContacto(){
             oninput="actualizarContadorContacto()"></textarea>
         <div id="contadorContacto" style="color:white; font-size:0.85em; margin:6px 0 20px;">500 caracteres restantes</div>
         <button onclick="enviarContacto()">Enviar</button>
-        <button onclick="mostrarInicio()">Atrás</button>
+        <button onclick="mostrarOpciones()">Atrás</button>
     </div>
     `;
 }
