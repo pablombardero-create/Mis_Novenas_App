@@ -7,6 +7,10 @@
     let diaActual = 0;
     // Pantalla siempre encendida
     let wakeLock = null;
+    // Preferencia y estado de las solicitudes de modo sin distracciones.
+    const CLAVE_MODO_SIN_DISTRACCIONES = "modoSinDistracciones";
+    let sesionModoOracion = 0;
+    let modoWebSolicitado = false;
     // Novenas ocultas
     let tapCount = 0;
     let tapTimer = null;
@@ -35,7 +39,7 @@
                 return;
             }
             const contenedor = document.querySelector('.container');
-            if (['contacto', 'flujo-novena'].includes(contenedor?.dataset.pantalla)) {
+            if (['contacto', 'flujo-novena', 'privacidad'].includes(contenedor?.dataset.pantalla)) {
                 mostrarOpciones();
                 return;
             }
@@ -58,7 +62,7 @@
            
     //Iniciar aplicación
     const app = document.getElementById("app");
-    const VERSION_APP = "3.0.0";
+    const VERSION_APP = "3.0.1";
     const historialNovedades = {
         "2.0.0": [
             "Nueva pantalla de \"Contáctanos\" para enviarnos sus sugerencias, novenas nuevas que le gustaría ver, o errores que encuentre.",
@@ -70,6 +74,9 @@
             "Hemos corregido numerosos fallos y mejorado el diseño",
             "Hemos añadido nuevas novenas: Para pedir la Castidad, al Padre Pío y a Santa Teresa",
             "Nueva opción de contacto para avisar de errores o mandar sugerencias, disponible ahora en Opciones"
+        ],
+        "3.0.1": [
+            "Puedes controlar el modo sin distracciones y consultar la política de privacidad desde Ajustes."
         ],
         "3.0.0": [
             "¡Nueva versión de Mis Novenas!",
@@ -125,36 +132,43 @@
     }
     }
     // Modo Oración (sin distracciones)
+    // La preferencia de la app es independiente del permiso de Android.
+    function usarModoSinDistracciones(){
+        return localStorage.getItem(CLAVE_MODO_SIN_DISTRACCIONES) !== "false";
+    }
+
     async function entrarModoOracion(){
         activarPantalla();
-        if (window.Capacitor && window.Capacitor.isNativePlatform()) {
+        const sesion = ++sesionModoOracion;
+        if (!usarModoSinDistracciones()) return;
+
+        if (esAppNativa) {
             const { ModoInmersivo } = Capacitor.Plugins;
             await ModoInmersivo.activar();
             const permiso = await ModoInmersivo.tienePermisoNoMolestar();
-            if (permiso.concedido) {
-                await ModoInmersivo.activarNoMolestar();
-            } else {
-                const yaAvisado = localStorage.getItem("avisoNoMolestar");
-            if (!yaAvisado) {
+            // Una respuesta tardía del puente no debe mostrar el aviso al salir.
+            if (sesion === sesionModoOracion && !permiso.concedido && !localStorage.getItem("avisoNoMolestar")) {
                 localStorage.setItem("avisoNoMolestar", "true");
                 const quiere = confirm("Para que no le interrumpan mensajes mientras reza, la app puede activar el No Molestar del teléfono. ¿Quiere concederle permiso ahora?");
-                if (quiere) {
-                    await ModoInmersivo.pedirPermisoNoMolestar();
-                }
+                if (quiere) await gestionarAccesoNoMolestar();
             }
-        }
         } else if (document.documentElement.requestFullscreen) {
-            document.documentElement.requestFullscreen();
+            modoWebSolicitado = true;
+            await document.documentElement.requestFullscreen().catch(() => {});
+            if (sesion !== sesionModoOracion && document.fullscreenElement && !modoWebSolicitado) {
+                document.exitFullscreen().catch(() => {});
+            }
         }
     }
 
+    // Al salir se invalida la solicitud pendiente de pantalla completa o del aviso.
     function salirModoOracion(){
-        if (window.Capacitor && window.Capacitor.isNativePlatform()) {
-            const { ModoInmersivo } = Capacitor.Plugins;
-            ModoInmersivo.desactivar();
-            ModoInmersivo.desactivarNoMolestar();
+        sesionModoOracion++;
+        modoWebSolicitado = false;
+        if (esAppNativa) {
+            Capacitor.Plugins.ModoInmersivo.desactivar();
         } else if (document.fullscreenElement) {
-            document.exitFullscreen();
+            document.exitFullscreen().catch(() => {});
         }
     }    
 // Cartel de actualizaciones
@@ -184,7 +198,7 @@
         const lista = cambios.map(c => `<li style="margin-bottom:10px;">${c}</li>`).join('');        setBackground('Portada1.jpg');
         app.innerHTML = `
             <div class="container">
-                <h1>Novedades de esta versión</h1>
+                <h1>¡Nueva versión de Mis Novenas!</h1>
                 <ul style="text-align:left; color:white; margin: 0 auto 20px; max-width: 90%; padding-left: 20px;">
                     ${lista}
                 </ul>
@@ -1236,9 +1250,35 @@ function mostrarOpciones(){
         <button onclick="mostrarOpcionesFlujoNovena()">Cómo rezar mi novena</button>
         <button onclick="mostrarContacto()">Contáctanos</button>
         <button onclick="mostrarInicio()">Atrás</button>
+        <!-- Accesos secundarios al pie de Opciones. -->
+        <div class="accesos-opciones">
+            ${esAppNativa ? `
+                <button type="button" onclick="gestionarAccesoNoMolestar()"
+                    title="Gestionar el acceso a No molestar" aria-label="Gestionar el acceso a No molestar">
+                    <span class="icono-no-molestar" aria-hidden="true"></span>
+                </button>` : ''}
+            <button type="button" onclick="mostrarPoliticaPrivacidad()"
+                title="Política de privacidad" aria-label="Política de privacidad">
+                <span aria-hidden="true">i</span>
+            </button>
+        </div>
     </div>
     `;
     document.getElementById("tamanoLetra").value = tamanoLetra;
+}
+
+// Android gestiona el permiso del sistema desde su propia pantalla de ajustes.
+function gestionarAccesoNoMolestar(){
+    return Capacitor.Plugins.ModoInmersivo.pedirPermisoNoMolestar();
+}
+
+// Se reutiliza el documento público empaquetado con la app y guardado en la caché web.
+function mostrarPoliticaPrivacidad(){
+    app.innerHTML = `
+    <div class="container scroll-interno" data-pantalla="privacidad">
+        <iframe class="politica-privacidad" src="privacidad.html" title="Política de privacidad"></iframe>
+        <button class="pie-fijo" onclick="mostrarOpciones()">Atrás</button>
+    </div>`;
 }
 
 function incluirEnFlujoNovena(opcion){
@@ -1258,6 +1298,14 @@ function mostrarOpcionesFlujoNovena(){
         <h1>Cómo rezar mi novena</h1>
         <p>Además de los textos propios del día, ¿Qué quieres rezar cada día en tu novena?</p>
         <div class="opciones-flujo-novena">${opciones}</div>
+        <!-- El modo sin distracciones es un ajuste general de la oración. -->
+        <div class="opciones-flujo-novena">
+            <label>
+                <input type="checkbox" ${usarModoSinDistracciones() ? "checked" : ""}
+                    onchange="localStorage.setItem(CLAVE_MODO_SIN_DISTRACCIONES, this.checked)">
+                Activar el modo sin distracciones al rezar
+            </label>
+        </div>
         <button onclick="mostrarOpciones()">Atrás</button>
     </div>`;
 }
@@ -1293,8 +1341,7 @@ function enviarContacto(){
     }
     const asunto = encodeURIComponent('Sugerencia desde Mis Novenas');
     const cuerpo = encodeURIComponent(texto);
-    window.location.href = `mailto:SF.MADRID.HOGAR@gmail.com?subject=${asunto}&body=${cuerpo}`;
-    //window.location.href = `mailto:?bcc=SF.MADRID.HOGAR@gmail.com&subject=${asunto}&body=${cuerpo}`;
+    window.location.href = `mailto:p.lombardero@outlook.es?subject=${asunto}&body=${cuerpo}`;
     }
 // ══════════════════════════════════════════════════
 // FIN BLOQUE CONTACTO
